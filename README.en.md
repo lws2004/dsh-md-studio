@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 # 📄 Markdown Studio for DeepSeek Harness
 
@@ -12,7 +12,7 @@ The rendering engine ships with the plugin — **fully offline** · no document 
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue)](https://github.com/deepseek-ai/deepseek-harness)
-[![中文文档](https://img.shields.io/badge/docs-中文-green)](README.md)
+[![中文文档](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-green)](./README.md)
 
 [The same Mermaid block: stock preview vs Markdown Studio](docs/images/before-after.png)
 
@@ -125,7 +125,7 @@ pnpm pack
 
 ## ⭐ Support
 
-If this plugin saves you time, please star the repo. Issues and PRs welcome — [中文文档](README.md).
+If this plugin saves you time, please star the repo. Issues and PRs welcome — [中文文档](./README.md).
 
 ## License
 
