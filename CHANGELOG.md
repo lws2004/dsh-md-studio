@@ -1,6 +1,116 @@
-﻿# Changelog
+# Changelog
 
 本项目所有显著变更都记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循语义化版本。
+
+## [1.3.16] - 2026-12-05
+
+### Docs
+
+- Added Bug and Feature issue forms, a contribution guide, README feedback badges and a Discussions entry point so users can report problems with structured context.
+
+## [1.3.15] - 2026-11-26
+
+### 修复
+
+- **聊天流 Mermaid 大卡片不再冻半截**：流式输出期间，Mermaid/SVG/数学块卡片由部分文本窗口构建；此前完整文本落地后观察器会因「代码块已在卡片内」而跳过重建，卡片停留在不完整状态。现在已包裹的自有图块同样跟进：流式重写即销毁旧卡片从头重建，文本未变化则跳过以省渲染。
+- 观察器排除边界保持不变：非本插件创建的外部部件（文档预览、dsh-mermaid 等来源）继续排除，不受影响。
+- GC 收紧：已离开 DOM 的代码块与卡片及时回收（消息卸载/列表虚拟化场景），断连节点不再重复处理。
+
+## [1.3.14] - 2026-11-21
+
+### 安全
+
+- **运行时资源路由加固**：`/dsh-md-studio/runtime` 只服务包内静态资源，现在额外做三件事：跨站请求（`Sec-Fetch-Site: cross-site`）返回 403 且 `Cache-Control: no-store`；响应带 `Cross-Origin-Resource-Policy: same-origin`，让 `<img>/`<script>`/字体等跨源嵌入在浏览器侧直接失败；补 `X-Content-Type-Options: nosniff`。没有 `Sec-Fetch-Site` 的 CLI/离线自检（curl 等）维持可用。
+- 新增 `test/runtime-route.mjs`：同源 200、跨站 403、目录穿越 404、非 GET/HEAD 405、HEAD 无 body，已接入 CI。
+
+### 系统提示
+
+- 图表指南补第 3 条硬规则：每个 `<text>` 必须自带 `fill`（不要只写在 `<g>` 上、更不依赖主题默认值），浅色芯片禁止白字/浅字，正文对比度 ≥4.5:1、文字 opacity ≥0.85。
+
+## [1.3.13] - 2026-11-21
+
+### 修复
+
+- **SVG 文字对比度兜底**：删除 `.mds-widget-body text:not([fill])` 这条 CSS 规则——它会把没有 `fill` 属性的 `<text>` 一律涂成主题色（深色主题下是白字），既覆盖 `<g fill>` 的继承，又让压在 `#B5D4F4`/`#9FE1CB` 浅色芯片上的文字变成 **1.3:1 的白底白字**。改为 `ensureSvgTextContrast()`：插入 DOM 后按文字正下方实际绘制的色块算 WCAG 对比度，只在低于 4.5:1（含 opacity 衰减）时纠正，并优先选同色相深墨；作者已选的可读配色（含 `<g fill>` 继承、内联 style、白字压深底）保持原样。
+- 文字对比度按几何包含关系判定背景，不依赖 `elementsFromPoint`，因此视口外（文档预览下半部分、长对话）同样生效。
+
+### 工具
+
+- 随包 `mds-diagram-design` 技能升级到 1.1：色板标注实测对比度（6.31–6.60:1），新增「每个 `<text>` 必须自带 `fill`」「浅色芯片禁止白字/浅字」「文字不透明度 ≥0.85」硬规则与反例，并附带零依赖检查脚本 `skills/mds-diagram-design/scripts/check-svg-contrast.mjs`（`--self-test` 接入 CI）。
+
+## [1.3.12] - 2026-11-21
+
+### 修复
+
+- **README 徽章同步内核基线**：中英文 README 的 DSH 徽章由 `0.2.0-rc.2` 改为 `0.2.2-rc.5`（此前徽章仍在对外展示旧下限，与 v1.3.11 收紧后的 engines 不一致）。
+- 随包分发的 `dsh-plugin-release-checklist` 技能新增「DSH 内核版本核对」为发布前第 0 步。
+
+## [1.3.11] - 2026-11-20
+
+### 修复
+
+- **DSH 内核兼容声明确实化**：`engines.dsh` 下限由 `0.2.0-rc.2` 收紧为 `>=0.2.2-rc.5 <0.3.0-0`。此前声明的 rc.2 / rc.3 / rc.4 从未在真实内核上验证，属于夸大的兼容范围；现在声明的下限与实际验证基线（`0.2.2-rc.5`）一致。
+- README（中英文）、COMPATIBILITY.md、market-index.json 与生成脚本同步更新；COMPATIBILITY 版本矩阵改为只把 `0.2.2-rc.5` 标注为已验证，其余标为未声明。
+
+## [1.3.10] - 2026-11-20
+
+### 新增
+
+- **Mermaid 双引号自动修复**：节点标签内含裸英文双引号（如 `C[TcpFailed 只留"关联在+拒连/超时"]`）不再解析失败，自动包引号并将内部双引号转为单引号后正常渲染（修复 #12）
+
+### 修复
+
+- 已引号包裹的标签（含全角引号）在节点与 `|edge|` 路径上不再被二次包裹；修复含引号的边标签被再包一层产生嵌套转义仍解析失败的问题
+- 渲染失败提示补充双引号改写建议
+- CI：浏览器测试的 React 运行时改为按需从 devDependencies 生成，恢复 main 分支 CI 绿灯
+## [1.3.9] - 2026-11-18
+
+### 新增
+
+- **对话内数学公式渲染**：`$$...$$`、`$...$`、`\(...\)`、`\[...\]`、`\begin{align}` 等定界符在聊天消息中自动渲染为 KaTeX
+- 防误判启发式（移植自 dsh-TUI）：价格 `$5`、Shell 变量 `$HOME`、全大写、纯数字不会被误判为公式
+- 渲染失败时降级显示原始 TeX 源码（非红色错误标记）
+- 公式/源码切换按钮
+
+### 修复
+
+- v1.3.8 npm publish 中断导致版本被 staged，重新发布为 1.3.9
+
+## [1.3.7] - 2026-11-17
+
+### 修复
+
+- 版本常量同步：v1.3.6 升号时遗漏 `src/client.js` 与 `src/renderer.js` 中的版本常量，导致 npm 包内 `data-md-studio` 显示 1.3.5。本次修复并建立一致性检查。
+
+## [1.3.6] - 2026-11-16
+
+### 搜索优化（Markdown 渲染优先）
+
+- package.json 描述前置 "Markdown renderer for DeepSeek Harness"，关键词首位改为 `markdown`，新增 `markdown-renderer` / `markdown-preview` / `markdown-editor` / `mdx`。
+- README 标题与首段以 Markdown 渲染为第一卖点，搜索场景表新增"Markdown 渲染/预览/图表/公式"行。
+- GitHub topics 用 `markdown-renderer` + `markdown-preview` 替换低价值标签。
+
+## [1.3.5] - 2026-11-16
+
+### 修复与改进
+
+- **对话内 SVG 高度自适应**：修复手写 SVG 卡片在聊天流中被截断的问题，widget 容器现在像宽度一样随内容自适应高度，支持任意高度的架构图/流程图完整显示。
+- Mermaid 图和手写 SVG 默认保留 viewBox 原始尺寸，在窄面板中横向滚动；新增"适应宽度"切换。
+- 手写 SVG 卡片补齐全屏、缩放、拖动与下载控件；全屏按可视区域自动适配并响应窗口尺寸变化。
+- Mermaid 节点配色调整为浅色芯片与深色文字，改善节点文字对比度。
+- 绘图 skill 统一标题/底色对比规则，建议 680px 基准画布、紧凑布局、中文实际字宽估算和超宽拆图。
+- 增加 1400px 宽 SVG 的滚动、适配、全屏交互回归。
+
+### 搜索优化
+
+- package.json 关键词扩展至 20 个：新增 `svg`、`diagram`、`flowchart`、`chart`、`math`、`gfm`、`table`、`code-highlight` 等高频搜索词。
+- README 顶部新增"你能用它做什么"搜索场景对照表，让用户按需求快速定位功能。
+
+## [1.3.4] - 2026-11-06
+
+### 文档
+
+- npm/市场描述与双语 README 明确标注：对话内手写 SVG（裸 `<svg>` 块）直接渲染为正式能力；随包附 mds-diagram-design 绘图规范 skill。
 
 ## [1.3.3] - 2026-11-05
 
@@ -31,21 +141,6 @@
 ### 测试
 
 - 新增回归用例：聊天侧无语言 SVG 块 → 组件卡片（标题取自 `<title>`，净化生效）；普通代码块不受影响；文档侧显式 `mds-diagram` 围栏与裸 SVG 围栏双双水合。
-
-## [1.3.2] - 2026-11-04（本地 fork 并行修复，合并上游时保留）
-
-### 性能
-
-- **聊天侧 MutationObserver 收窄**：监听目标从 `document.body` 收窄到对话容器 `[data-chat-flow]`，且只取最外层（该属性同时出现在消息列与分组内容座上，全挂会让同一次变更被处理两遍）。此前侧边栏、输入框、提示条等任何 DOM 变化都会进回调并触发 `querySelectorAll('pre > code')` 递归扫描；现在只处理对话区。容器尚未挂载时回退到原行为，挂载状态按秒级 reconcile 跟踪。
-- 上游 1.3.1 的 CHANGELOG 已把「聊天侧 MutationObserver 收窄」列为后续工作，本次落地。
-
-### 修复
-
-- **图表误判**：`graph = {}`、`pie(x)` 这类以图表关键字开头、实际是普通代码的块，此前会被当作 Mermaid 包装成卡片，原代码被 `hidden` 隐藏，渲染失败后显示「图表未能绘制」。判据改为「关键字之后必须是空白或直接结束」——代码符号（`=`、`(`、`[`、`{`、`.` 等）开头一律不认。
-
-### 说明
-
-- DSH 对话里的代码块不带 `language-*` 类（高亮路径是 shiki 生成的 HTML），所以 `isMermaidCodeBlock` 里的类名短路对聊天内容从不生效，只能靠首词判定。这一点已写进源码注释，避免后续维护者误以为类名检查能兜住。
 
 ## [1.3.1] - 2026-11-01
 

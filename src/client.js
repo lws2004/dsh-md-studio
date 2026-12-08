@@ -5,14 +5,12 @@ import katexCss from 'katex/dist/katex.min.css';
 import highlightCss from 'highlight.js/styles/github-dark.css';
 
 export const name = 'dsh-md-studio';
-export const inject = ['slots', 'sidebarRight'];
+// NOTE: do NOT declare 'sidebarRight' here. Third-party packages that declare it
+// can get stuck in the loader's waitingFor state (service never resolves outside
+// the built-in UI packages), which prevents the whole plugin from activating —
+// observed as chat Mermaid/SVG rendering silently dying in the real GUI (v1.3.6/1.3.7).
+export const inject = ['slots'];
 const MARKDOWN_KEY = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown';
-// The Sidebar opener is set once in apply(); MarkdownBody is a slot component
-// and cannot receive this service through the slot's fixed owner props.
-let openResource;
-// Assistant code blocks only ever appear inside the chat transcript; watching it
-// instead of document.body keeps the Mermaid watcher off unrelated DOM churn.
-const CHAT_ROOT_SELECTOR = '[data-chat-flow]';
 
 function darkMode() { return document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.dataset.theme === 'dark'; }
 
@@ -30,17 +28,11 @@ export function MarkdownBody({ content, resourceAddress, useResource }) {
   }, []);
   useEffect(() => {
     if (!root.current || source || content.kind !== 'text') return;
-    // P0 perf: the render only reads content.text, so content.eof must not be a
-    // dependency — flipping eof at the end of a paginated read used to force one
-    // more complete document render (and a full Mermaid re-render). Scheduling
-    // through requestAnimationFrame also coalesces bursts of text updates (page
-    // appends, auto-refresh reloads) into a single render per frame instead of
-    // one full rebuild per store notification.
     root.current.dataset.state = 'rendering';
     let view = null;
     const frame = requestAnimationFrame(() => {
       if (!root.current || source) return;
-      view = mountMarkdown(root.current, content.text, { documentPath: absolutePath, dark, openFile: openResource, resourceAddress });
+      view = mountMarkdown(root.current, content.text, { documentPath: absolutePath, dark, resourceAddress });
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -48,7 +40,7 @@ export function MarkdownBody({ content, resourceAddress, useResource }) {
     };
   }, [content.kind, content.text, absolutePath, dark, source]);
   if (content.kind !== 'text') return React.createElement('p', null, '正在读取文档…');
-  return React.createElement('section', { className: 'mds-native', 'data-md-studio': __MD_STUDIO_VERSION__ },
+  return React.createElement('section', { className: 'mds-native', 'data-md-studio': '1.3.16' },
     React.createElement('div', { className: 'mds-document-tools' },
       React.createElement('span', null, 'Markdown Studio'),
       React.createElement('button', { type: 'button', onClick: () => setSource(!source), 'aria-pressed': source }, source ? '阅读文档' : '查看源码')),
@@ -57,8 +49,6 @@ export function MarkdownBody({ content, resourceAddress, useResource }) {
 }
 
 export function apply(ctx) {
-  const sidebar = ctx.get?.('sidebarRight');
-  openResource = sidebar?.openResource?.bind(sidebar);
   ctx.effect(() => {
     const tag = document.createElement('style');
     tag.dataset.plugin = name; tag.textContent = `${css}\n${katexCss}\n${highlightCss}`;
@@ -78,9 +68,10 @@ export function apply(ctx) {
   // and re-renders everything on theme flips.
   ctx.effect(() => {
     if (typeof document === 'undefined' || !document.body) return;
-    const watcher = watchMermaid(document.body, { getDark: darkMode, chatRootSelector: CHAT_ROOT_SELECTOR });
+    const watcher = watchMermaid(document.body, { getDark: darkMode });
     const themeObserver = new MutationObserver(() => watcher.rebuildAll());
     themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => { themeObserver.disconnect(); watcher.dispose(); };
   }, 'Markdown Studio: chat mermaid renderer');
   // This is DSH's native document body, not a second side panel or a turnTail override.

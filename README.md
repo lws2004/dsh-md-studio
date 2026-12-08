@@ -1,24 +1,44 @@
 <div align="center">
 
-# 📄 Markdown Studio for DeepSeek Harness
+# 📄 Markdown Studio — DSH Markdown 渲染插件
 
-**在 DSH 原生右侧文件预览中，把 Markdown 里的 Mermaid 图表、数学公式、代码高亮一次看全。**
+**DeepSeek Harness 的 Markdown 渲染器：GFM 表格 · 代码高亮 · Mermaid 流程图 · SVG 架构图 · KaTeX 公式 · 完全离线**
+
+DSH 最完整的 Markdown 渲染插件。接管右侧文件预览 + 对话消息双场景，把 Markdown 文档、Mermaid 图表、手写 SVG 架构图、数学公式、GFM 表格一次看全。
 
 渲染引擎随插件内置，**完全离线可用** · 无需改动你的文档 · 停用即恢复官方渲染器
 
 [![CI](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
+[![npm downloads](https://img.shields.io/npm/dm/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
+[![GitHub stars](https://img.shields.io/github/stars/BioAIEvolu/dsh-md-studio?style=social)](https://github.com/BioAIEvolu/dsh-md-studio/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/BioAIEvolu/dsh-md-studio?style=social)](https://github.com/BioAIEvolu/dsh-md-studio/network/members)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.2--rc.5-blue)](https://github.com/deepseek-ai/deepseek-harness)
 [![English](https://img.shields.io/badge/docs-English-green)](README.en.md)
+[![Issues](https://img.shields.io/github/issues/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/issues)
+[![Discussions](https://img.shields.io/github/discussions/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
+
+如果这个项目帮到了你，请考虑 ⭐ **Star** 支持一下，让更多人发现它！
 
 [同一份 Mermaid 代码块：官方预览 vs Markdown Studio](docs/images/before-after.png)
 
 </div>
 
 ---
+
+## 🔍 你能用它做什么
+
+| 搜索场景 | Markdown Studio 提供 |
+|---|---|
+| **Markdown 渲染 / Markdown 预览** | DSH 最完整的 Markdown 渲染器：接管右侧文件预览 + 对话消息，GFM 表格/任务列表/脚注/删除线/代码高亮全支持 |
+| **Markdown 图表** | Markdown 里的 Mermaid 代码块就地渲染为彩色 SVG 图，不是源码 |
+| **Markdown 数学公式** | KaTeX 渲染行内 `$...$` 与块级 `$$...$$` 公式 |
+| **Mermaid 流程图渲染** | 流程图、时序图、甘特图、饼图、类图等 Mermaid 11 全系图型 |
+| **SVG 架构图 / 示意图** | 模型输出手写 SVG（`mds-diagram` 围栏或裸 `<svg>` 块）自动渲染为主题卡片 |
+| **对话内图表** | 聊天消息中的 Mermaid / SVG 代码块自动渲染，无需打开文档 |
 
 ## 为什么需要它
 
@@ -36,7 +56,8 @@ DeepSeek Harness 的右侧文件预览很好用，但 **Mermaid 代码块只会�
 - **📈 对话内 + 文档预览双渲染**：聊天消息里的 Mermaid 块与右侧打开的 Markdown 文档，用同一套管线就地渲染成彩色 SVG 图
 - **🖼️ 对话内手写 SVG 直接渲染**：模型在聊天中输出裸 `<svg>` 代码块（无需任何围栏语言）即自动渲染为主题卡片——不依赖模型记住 `mds-diagram` 语法
 - **🎨 现代彩色主题**：基于 mermaid base 主题自定义亮/暗双套 themeVariables——蓝紫主色 + 多彩辅色（饼图/甘特图/gitGraph 各自成套），平滑曲线 + 呼吸间距，告别默认灰紫
-- **🧩 mds-diagram SVG 组件 + 绘图规范 skill**：模型可输出手写 SVG（`mds-diagram` 围栏或裸 `<svg>` 块），渲染为主题卡片；插件内置 `mds-diagram-design` 绘图规范 skill（自带 skill：随插件包分发于 `assets/mds-diagram-design/SKILL.md`，由插件在 `ctx.root` 注册 bundled skill provider，`source: bundled`、`rank: 600`、`resourceBase` 指向包内目录；`~/.agents/skills/` 与 `~/.dsh/skills/` 下零副本零软链，模型按需加载）——pastel 芯片配色、字体阶、布局网格、关系表达惯例、深浅主题适配与自查清单，设计系统源自 WorkBuddy widget 设计体系的逆向取证
+- **🧩 mds-diagram SVG 组件 + 绘图规范 skill**：模型可输出手写 SVG（`mds-diagram` 围栏或裸 `<svg>` 块），渲染为主题卡片；插件内置 `mds-diagram-design` 绘图规范 skill（安装即注入技能目录，模型按需加载）——pastel 芯片配色、字体阶、布局网格、关系表达惯例、深浅主题适配与自查清单，设计系统源自 WorkBuddy widget 设计体系的逆向取证
+- **🎯 文字对比度兜底**：浅色芯片上的文字按 WCAG 实际计算（正文 ≥4.5:1，含 opacity 衰减），白字压浅底这类 1.3:1 的写法会被自动纠正为同色相深墨；skill 另附零依赖检查脚本 `check-svg-contrast.mjs`，写图前先跑一遍即可避免"底色和字都太浅"
 - **📈 Mermaid 图表**：流程图、时序图、甘特图、饼图等 Mermaid 11 全系图型；每张图带 **图形/源码切换 · 全屏（缩放/拖拽）· 下载 SVG** 工具栏；深浅主题自动重绘
 - **🩹 语法自动修复**：真实文档里最常见的 `W2[Codex / Claude Code (ACP)]` 这类"标签含英文括号"语法错误，**自动修复后照常渲染**，并在徽章标注"已自动修复"——不用改你的文档
 - **📐 KaTeX 数学公式**：行内 `$...$` 与块级 `$$...$$`（文档预览）
@@ -55,7 +76,7 @@ DeepSeek Harness 的右侧文件预览很好用，但 **Mermaid 代码块只会�
 
 ## 🚀 安装
 
-> 需要 DeepSeek Harness `0.2.0-rc.2+`（客户端插槽 API 依赖，见 [兼容性](#️-兼容性)）
+> 需要 DeepSeek Harness `0.2.2-rc.5+`（已在 0.2.2-rc.5 验证，见 [兼容性](#️-兼容性)）
 
 **方式一 · 可视化插件市场（dshmarket）**
 在 DSH 设置 → 插件 → 市场中搜索 `dsh-md-studio`。
@@ -125,25 +146,9 @@ flowchart LR
 
 ## ⚠️ 兼容性
 
-- 适配 **DSH `0.2.0-rc.2`**（`engines.dsh: >=0.2.0-rc.2 <0.3.0-0`）；其他版本未验证，升级 DSH 后如插槽 API 变更请提 issue
+- 适配 **DSH `0.2.2-rc.5`**（已在 0.2.2-rc.5 实测验证）（`engines.dsh: >=0.2.2-rc.5 <0.3.0-0`）；其他版本未验证，升级 DSH 后如插槽 API 变更请提 issue
 - 文档上限 200 万字符；单图 5 万字符 / 2000 行 / 2000 边
 - Mermaid 输出经净化：图表内的交互点击、外部图片引用会被禁用
-
-## Model Experience
-
-模型在装载了本插件的 DSH 进程里会收到一段固定的系统提示（`mds-diagram-guidelines`，order 5200）：三条硬规则加一个指向 `mds-diagram-design` skill 的指针。需要画架构图或流程图时，模型输出 `mds-diagram` 围栏或裸 `<svg>` 代码块，渲染器把它转成主题卡片；完整绘图规范（色板、字体阶、布局、关系表达、自查清单）由模型按需用 skill 工具加载，不常驻上下文。
-
-#### KV Cache effect
-
-这段系统提示是逐字固定的文本，不随会话内容或文档变化，每轮请求的前缀保持一致，可被 KV cache 复用。文档正文与图表源码不进入系统提示；随包分发的 skill 正文只在模型主动加载时进入上下文，不占用常驻前缀。
-
-## Known Limitations and Deferred Work
-
-- 只在 web profile 验证过；desktop 打包运行时未验证。
-- Mermaid 输出经净化，图表内的交互点击与外部图片引用被禁用。
-- 文档上限 200 万字符；单图 5 万字符 / 2000 行 / 2000 边。
-- `mds-diagram-design` 是插件自带 skill，仅装载了本插件的 DSH 进程可加载；pi、Hermes 等其它 agent 读不到它。
-- 图表导出 PNG、目录侧栏、设置页仍在 Roadmap 中，未实现。
 
 ## 🛠️ 从源码构建
 
@@ -171,7 +176,14 @@ pnpm pack                     # 打包 dsh-md-studio-x.y.z.tgz
 
 ## ⭐ 支持项目
 
-如果这个插件帮你省掉了"改文档语法"和"切窗口看图"的时间，欢迎点个 Star；问题与需求请提 [Issue](https://github.com/BioAIEvolu/dsh-md-studio/issues)，PR 欢迎。
+如果这个插件帮你省掉了"改文档语法"和"切窗口看图"的时间，欢迎点个 Star。
+
+## 💬 反馈与讨论
+
+- **Bug 与功能建议**：[GitHub Issues](https://github.com/BioAIEvolu/dsh-md-studio/issues/new/choose)（已提供 Bug / Feature 模板）
+- **使用问题与讨论**：[Discussions](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
+- **贡献指南**：[CONTRIBUTING.md](CONTRIBUTING.md)
+- **提交 PR**：欢迎修复文档、补充测试和改进渲染兼容性，请在 PR 中附上验证结果。
 
 English documentation: [README.en.md](README.en.md)
 

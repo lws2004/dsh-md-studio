@@ -8,11 +8,18 @@ The rendering engine ships with the plugin — **fully offline** · no document 
 
 [![CI](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/BioAIEvolu/dsh-md-studio/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
+[![npm downloads](https://img.shields.io/npm/dm/dsh-md-studio)](https://www.npmjs.com/package/dsh-md-studio)
+[![GitHub stars](https://img.shields.io/github/stars/BioAIEvolu/dsh-md-studio?style=social)](https://github.com/BioAIEvolu/dsh-md-studio/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/BioAIEvolu/dsh-md-studio?style=social)](https://github.com/BioAIEvolu/dsh-md-studio/network/members)
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-blue)](https://github.com/deepseek-ai/deepseek-harness)
-[![中文文档](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-green)](./README.md)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.2--rc.5-blue)](https://github.com/deepseek-ai/deepseek-harness)
+[![中文文档](https://img.shields.io/badge/docs-中文-green)](README.md)
+[![Issues](https://img.shields.io/github/issues/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/issues)
+[![Discussions](https://img.shields.io/github/discussions/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
+
+If this project helps you, please consider giving it a ⭐ **Star** to help others discover it!
 
 [The same Mermaid block: stock preview vs Markdown Studio](docs/images/before-after.png)
 
@@ -34,6 +41,7 @@ DeepSeek Harness's right-sidebar preview is great — except ` ```mermaid ` bloc
 
 - **📈 Mermaid diagrams, chat + documents** — the same pipeline renders ` ```mermaid ` blocks in chat messages and in opened documents: flowcharts, sequence, gantt, pie and the full Mermaid 11 family; per-diagram toolbar with **diagram/source toggle · fullscreen (zoom & pan) · SVG download**; automatic re-render on theme change
 - **🖼️ In-chat hand-written SVG rendering** — a bare `<svg>` code block in chat (no fence language needed) automatically renders as a themed widget card; models don't have to remember the `mds-diagram` syntax
+- **🎯 Diagram contrast guard** — chip labels are measured against the shape they actually sit on (WCAG ≥ 4.5:1, opacity included); white-on-pastel text (1.3:1) is auto-corrected to a same-hue ink. The bundled `mds-diagram-design` skill ships a zero-dependency checker (`check-svg-contrast.mjs`), so diagrams never end up "background and text both too pale"
 - **🩹 Syntax auto-repair** — the most common real-world breaker, ASCII parentheses inside node labels (`W2[Codex / Claude Code (ACP)]`), is repaired and rendered with an "auto-repaired" badge. No need to edit your documents
 - **📐 KaTeX math** — inline `$...$` and display `$$...$$`
 - **📝 Full GFM** — tables, task lists, footnotes, heading anchors
@@ -50,7 +58,7 @@ DeepSeek Harness's right-sidebar preview is great — except ` ```mermaid ` bloc
 
 ## 🚀 Install
 
-> Requires DeepSeek Harness `0.2.0-rc.2+` (client slot API, see [Compatibility](#️-compatibility))
+> Requires DeepSeek Harness `0.2.2-rc.5+` (validated on 0.2.2-rc.5; see [Compatibility](#️-compatibility))
 
 **Option 1 · In-app plugin market (dshmarket)** — search `dsh-md-studio`.
 
@@ -102,7 +110,7 @@ File reading, paging, reload and lifecycle remain DSH's job — the plugin only 
 
 ## ⚠️ Compatibility
 
-- Built for **DSH `0.2.0-rc.2`** (`engines.dsh: >=0.2.0-rc.2 <0.3.0-0`); other versions unverified — open an issue if the slot API changes
+- Built for **DSH `0.2.2-rc.5`** (validated on 0.2.2-rc.5) (`engines.dsh: >=0.2.2-rc.5 <0.3.0-0`); other versions unverified — open an issue if the slot API changes
 - Limits: 2M chars per document, 50k chars / 2000 lines / 2000 edges per diagram
 - Sanitized Mermaid output: diagram interactions and external references are disabled
 
@@ -125,8 +133,27 @@ pnpm pack
 
 ## ⭐ Support
 
-If this plugin saves you time, please star the repo. Issues and PRs welcome — [中文文档](./README.md).
+If this plugin saves you time, please star the repo.
+
+## 💬 Feedback and discussion
+
+- **Bugs and feature requests**: [GitHub Issues](https://github.com/BioAIEvolu/dsh-md-studio/issues/new/choose) (Bug and Feature forms included)
+- **Usage questions and discussion**: [Discussions](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
+- **Contribution guide**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Pull requests**: documentation fixes, regression tests and rendering compatibility improvements are welcome; include verification results.
 
 ## License
 
 [MIT](LICENSE) © BioAIEvolu
+
+
+---
+
+## 💖 Support the Project
+
+If this plugin helps you, you can support the project by:
+
+- ⭐ **[Starring this repo](https://github.com/BioAIEvolu/dsh-md-studio)** — help others discover it
+- 🍴 **[Forking](https://github.com/BioAIEvolu/dsh-md-studio/fork)** — contribute or customize your own version
+- 🐛 **[Opening an Issue](https://github.com/BioAIEvolu/dsh-md-studio/issues)** — report bugs or suggest features
+- 📢 **Sharing** — recommend it to others in DSH communities, forums, or social platforms

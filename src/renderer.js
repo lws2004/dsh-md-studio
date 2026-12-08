@@ -36,7 +36,7 @@ function nextIdle() {
     else setTimeout(resolve, 0);
   });
 }
-export const diagnostics = { version: __MD_STUDIO_VERSION__, active: false, documents: 0, diagrams: 0, repaired: 0, widgets: 0, errors: 0 };
+export const diagnostics = { version: '1.3.16', active: false, documents: 0, diagrams: 0, repaired: 0, widgets: 0, math: 0, errors: 0 };
 
 function mathPlugin(md) {
   md.inline.ruler.before('escape', 'studio_math', (state, silent) => {
@@ -92,37 +92,6 @@ const md = new MarkdownIt({ html: true, linkify: true, typographer: false, highl
   catch { html = escape(code); /* plain code remains readable */ }
   return code.length <= 10_000 ? remember(HL_CACHE, key, html, HL_CACHE_MAX) : html;
 }}).use(footnote).use(taskLists, { enabled: false }).use(mathPlugin);
-// html:true 会把 mcp:<server>/<tool> 里的 <server> 当标签, 再被 DOMPurify 连同内容剥掉
-// (2026-11-10 实例: 描述渲染成 "mcp:/")。这里按 DOMPurify 的标签白名单把非法标签转义成
-// 可见文本; 合法标签(含 <svg> 及默认白名单)照旧走原路径。
-// DOMPurify 没有公开 isValidTag(只有 isValidAttribute), 故用一次 sanitize 探针判定
-// 某标签是否会被保留, 结果按标签名缓存(每个新标签名只探一次)。
-const TAG_ALLOWED = new Map();
-const SANITIZE_ADDED_TAGS = ['math', 'semantics', 'annotation'];
-function tagIsAllowed(name) {
-  const key = name.toLowerCase();
-  if (SANITIZE_ADDED_TAGS.includes(key)) return true;
-  const cached = TAG_ALLOWED.get(key);
-  if (cached !== undefined) return cached;
-  let allowed = true;
-  try { allowed = DOMPurify.sanitize('<' + key + '></' + key + '>').toLowerCase().includes('<' + key); }
-  catch { allowed = true; }
-  TAG_ALLOWED.set(key, allowed);
-  return allowed;
-}
-md.core.ruler.push('escape-unknown-tags', (state) => {
-  // html_inline 挂在 inline token 的 children 上, 顶层 state.tokens 里看不到, 必须下钻
-  for (const token of state.tokens) {
-    if (!token.children) continue;
-    for (const child of token.children) {
-      if (child.type !== 'html_inline' || !child.content) continue;
-      const tag = /^<\/?([A-Za-z][\w:-]*)/.exec(child.content);
-      if (!tag) continue;
-      if (tagIsAllowed(tag[1])) continue;
-      child.content = child.content.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-  }
-});
 const fence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const info = tokens[idx].info.trim();
@@ -187,28 +156,222 @@ export function sessionFileAddressFor(resourceAddress, documentPath, targetPath)
   return prefix + encodeURIComponent(sessionId) + '/' + targetRel.split('/')
     .map(segment => encodeURIComponent(segment)).join('/');
 }
-/** 剥离文档开头的 YAML frontmatter: SKILL.md 等机器可读文件的头部不是给人看的正文,
- *  直接渲染会把 "name:" / "description: >-" 当成段落显示(2026-11-10 md-studio 实例)。
- *  只在块内确实像 YAML(至少一条 key:)时才剥, 免得把开头的 --- 当成水平线而误删正文。 */
-function stripFrontmatter(text) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
-  if (!m || !/^\s*[\w.-]+\s*:/m.test(m[1])) return text;
-  return text.slice(m[0].length);
-}
 export function markdownHtml(text) {
   if (text.length > MAX_DOCUMENT) throw new Error('文档超过 200 万字符，请分段查看。');
   const cached = HTML_CACHE.get(text);
   if (cached !== undefined) return cached;
-  const html = DOMPurify.sanitize(md.render(stripFrontmatter(text)), { ADD_TAGS: ['math', 'semantics', 'annotation'], FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'style'], FORBID_ATTR: ['onerror', 'onclick'], ADD_ATTR: ['target'], ALLOW_DATA_ATTR: false });
+  const html = DOMPurify.sanitize(md.render(text), { ADD_TAGS: ['math', 'semantics', 'annotation'], FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'style'], FORBID_ATTR: ['onerror', 'onclick'], ADD_ATTR: ['target'], ALLOW_DATA_ATTR: false });
   return text.length <= 750_000 ? remember(HTML_CACHE, text, html, HTML_CACHE_MAX) : html;
 }
 function button(label, action, signal) {
   const el = document.createElement('button'); el.type = 'button'; el.textContent = label;
   el.addEventListener('click', action, { signal }); return el;
 }
+function svgCanvasWidth(svg) {
+  const storedWidth = Number(svg.dataset.mdsCanvasWidth);
+  if (Number.isFinite(storedWidth) && storedWidth > 0) return storedWidth;
+  const viewBox = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0) return viewBox[2];
+  const width = (svg.getAttribute('width') || '').trim();
+  const match = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(width);
+  return match ? Number(match[1]) : null;
+}
+function prepareSvg(svg) {
+  const width = svgCanvasWidth(svg);
+  if (width) svg.dataset.mdsCanvasWidth = String(width);
+  if (!svg.getAttribute('role')) svg.setAttribute('role', 'img');
+  if (!svg.getAttribute('aria-label')) {
+    const title = svg.querySelector('title')?.textContent?.trim();
+    if (title) svg.setAttribute('aria-label', title);
+  }
+  svg.removeAttribute('width'); svg.removeAttribute('height');
+  svg.style.width = width ? `${width}px` : '100%';
+  svg.style.height = 'auto'; svg.style.maxWidth = 'none'; svg.style.maxHeight = 'none';
+  svg.style.display = 'block'; svg.style.verticalAlign = 'top';
+  
+  // 确保容器高度自适应 SVG 内容
+  const body = svg.closest('.mds-widget-body, .mds-diagram-pane');
+  if (body) {
+    body.style.minHeight = 'min-content';
+    body.style.height = 'auto';
+    body.style.maxHeight = 'none';
+  }
+}
+// -----------------------------------------------------------------------
+// SVG 文字对比度兜底。
+// 模型手写的 SVG 里，<text> 经常不写 fill，或者只在 <g fill> 上写一次。旧实现用
+// CSS `text:not([fill])` 兜底，会在深色主题下把这类文字一律涂成主题白字，压在
+// #B5D4F4/#9FE1CB 这类浅色芯片上就是 1.3:1 的“白底白字”。这里改成语义兜底：
+// 插入 DOM 后按文字实际压着的形状底色算 WCAG 对比度，只纠正真的看不清的
+// （< 4.5:1，含 opacity 衰减），作者已选的可读配色一律保持原样。
+// -----------------------------------------------------------------------
+const MIN_TEXT_CONTRAST = 4.5;
+function cssColorOf(value) {
+  const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i.exec(value || '');
+  if (!m) return null;
+  const alpha = m[4] === undefined ? 1 : Number(m[4]);
+  if (!(alpha > 0.01)) return null;
+  return { r: +m[1], g: +m[2], b: +m[3], a: Math.min(1, alpha) };
+}
+const colorChannel = (value) => {
+  const v = value / 255;
+  return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+function colorLuminance({ r, g, b }) { return 0.2126 * colorChannel(r) + 0.7152 * colorChannel(g) + 0.0722 * colorChannel(b); }
+function contrastOf(a, b) {
+  const [hi, lo] = [colorLuminance(a), colorLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function blendOver(back, front, alpha) {
+  return { r: back.r + (front.r - back.r) * alpha, g: back.g + (front.g - back.g) * alpha, b: back.b + (front.b - back.b) * alpha };
+}
+function hslOf({ r, g, b }) {
+  const [rr, gg, bb] = [r / 255, g / 255, b / 255];
+  const max = Math.max(rr, gg, bb), min = Math.min(rr, gg, bb), l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === rr ? (gg - bb) / d + (gg < bb ? 6 : 0) : max === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+  return { h: h / 6, s, l };
+}
+function rgbOfHsl({ h, s, l }) {
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const hue = (t) => {
+    if (t < 0) t += 1; if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return { r: Math.round(hue(h + 1 / 3) * 255), g: Math.round(hue(h) * 255), b: Math.round(hue(h - 1 / 3) * 255), a: 1 };
+}
+// 同色相的深色墨水：浅蓝芯片 → 深蓝字，观感上像作者本来就选了这个颜色。
+// 亮度从 0.26 逐步压暗，直到达到调色板基准（6:1），避免“看起来像调色板但只有 4.8:1”。
+function inkOn(fill) {
+  const { h, s } = hslOf(fill);
+  let candidate = null;
+  for (let l = 0.26; l >= 0.1; l -= 0.02) {
+    const attempt = rgbOfHsl({ h, s: Math.min(1, s * 0.9), l });
+    if (contrastOf(attempt, fill) >= 6) return attempt;
+    candidate = attempt;
+  }
+  return candidate;
+}
+function readableInk(background, preferred) {
+  const candidates = [];
+  if (preferred) candidates.push(preferred);
+  candidates.push(inkOn(background), { r: 255, g: 255, b: 255, a: 1 }, { r: 10, g: 14, b: 22, a: 1 });
+  // 先到先得：优先沿用主题色，其次同色相深墨，最后才是纯白/近黑——这样浅色芯片
+  // 不会被改成生硬的纯黑，深色画布也仍然是主题白字。
+  let best = null, bestRatio = 0;
+  for (const candidate of candidates) {
+    const ratio = contrastOf(candidate, background);
+    if (ratio >= MIN_TEXT_CONTRAST) return candidate;
+    if (ratio > bestRatio) { best = candidate; bestRatio = ratio; }
+  }
+  return best;
+}
+// 文字正下方绘制到的形状底色。用几何包含关系而不是 elementsFromPoint：
+// 聊天/文档里的图可能在视口外，elementFromPoint 会直接返回空，导致误判成画布底。
+function paintedFillUnder(text, box) {
+  const cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2;
+  const svg = text.ownerSVGElement || text.closest?.('svg');
+  if (!svg) return null;
+  const textArea = box.width * box.height;
+  let backdrop = null;
+  for (const el of svg.querySelectorAll('rect, circle, ellipse, path, polygon, polyline')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) continue;
+    if (cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom) continue;
+    if (rect.width * rect.height < textArea * 0.5) continue; // 背景板必须明显大于文字
+    const fill = cssColorOf(getComputedStyle(el).fill);
+    if (!fill) continue;
+    backdrop = fill; // 文档顺序靠后 = 绘制在上层，取最后一个
+  }
+  return backdrop;
+}
+// 没有压在任何形状上：用容器实际绘制出来的底色（widget 卡片底）。
+function containerFillOf(text) {
+  let node = text.parentElement;
+  while (node && node !== document.documentElement) {
+    const color = cssColorOf(getComputedStyle(node).backgroundColor);
+    if (color) return color;
+    node = node.parentElement;
+  }
+  return null;
+}
+// 作者是否显式指定过颜色（属性或内联样式）——决定“默认黑字”要不要润色成同色相深墨。
+function explicitFillInChain(el) {
+  for (let node = el; node && node.tagName; node = node.parentElement) {
+    if (node.hasAttribute?.('fill')) return true;
+    const inline = node.getAttribute?.('style');
+    if (inline && /(?:^|;)\s*fill\s*:\s*[^;}]+/i.test(inline)) return true;
+  }
+  return false;
+}
+export function ensureSvgTextContrast(svg) {
+  if (!svg || !svg.isConnected) return 0;
+  const entries = [];
+  for (const text of svg.querySelectorAll('text')) {
+    const style = getComputedStyle(text);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    const box = text.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    entries.push({ text, style, box, fill: cssColorOf(style.fill) });
+  }
+  const fixes = [];
+  for (const { text, style, box, fill } of entries) {
+    if (!fill) continue; // fill:none 或 url(#gradient)：交给作者
+    const painted = paintedFillUnder(text, box);
+    const background = painted || containerFillOf(text);
+    if (!background) continue;
+    const opacity = Math.min(1, Math.max(0, Number(style.opacity) * Number(style.fillOpacity || 1)));
+    const shown = blendOver(background, fill, opacity);
+    const unstyled = !explicitFillInChain(text) && fill.r === 0 && fill.g === 0 && fill.b === 0;
+    if (!unstyled && contrastOf(shown, background) >= MIN_TEXT_CONTRAST) continue;
+    // 压着芯片时优先同色相深墨（像作者本来就选了这色）；纯画布上才沿用主题色。
+    const ink = readableInk(background, painted ? null : cssColorOf(style.color));
+    if (!ink) continue;
+    let alpha = opacity;
+    let finalRatio = contrastOf(blendOver(background, ink, alpha), background);
+    if (finalRatio < MIN_TEXT_CONTRAST && alpha < 1) { alpha = 1; finalRatio = contrastOf(ink, background); }
+    if (finalRatio < MIN_TEXT_CONTRAST && !unstyled) continue; // 作者配色实在无法达标时不硬改
+    fixes.push({ text, ink, dropOpacity: alpha !== opacity });
+  }
+  // 先算后写：避免每写一个 text 都触发一次重排。
+  for (const { text, ink, dropOpacity } of fixes) {
+    text.style.setProperty('fill', `rgb(${ink.r}, ${ink.g}, ${ink.b})`);
+    if (dropOpacity) { text.style.setProperty('opacity', '1'); text.style.setProperty('fill-opacity', '1'); }
+  }
+  return fixes.length;
+}
+function setSvgFit(svg, control, fit) {
+  const width = svgCanvasWidth(svg);
+  if (fit) svg.dataset.mdsFitWidth = 'true';
+  else delete svg.dataset.mdsFitWidth;
+  svg.style.width = fit || !width ? '100%' : `${width}px`;
+  svg.style.maxWidth = fit ? '100%' : 'none';
+  control.textContent = fit ? '原始尺寸' : '适应宽度';
+  control.setAttribute('aria-pressed', String(fit));
+}
+function addWidgetControls(bar, svg, signal) {
+  const controls = document.createElement('div'); controls.className = 'mds-widget-controls';
+  const fit = button('适应宽度', () => setSvgFit(svg, fit, svg.dataset.mdsFitWidth !== 'true'), signal);
+  fit.setAttribute('aria-pressed', 'false');
+  controls.append(fit, button('全屏', () => openFullscreen(svg, signal), signal), button('下载 SVG', () => saveSvg(svg), signal));
+  bar.append(controls);
+  return controls;
+}
 function saveSvg(svg) {
   const copy = svg.cloneNode(true);
+  const width = svgCanvasWidth(copy);
+  const viewBox = (copy.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  if (width) copy.setAttribute('width', String(width));
+  if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[3] > 0) copy.setAttribute('height', String(viewBox[3]));
+  copy.style.removeProperty('width'); copy.style.removeProperty('height');
+  copy.style.removeProperty('max-width'); copy.style.removeProperty('max-height');
+  delete copy.dataset.mdsCanvasWidth; delete copy.dataset.mdsFitWidth;
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = 'diagram.svg'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -219,34 +382,55 @@ function openFullscreen(svg, ownerSignal) {
   const toolbar = document.createElement('div'); toolbar.className = 'mds-toolbar';
   const viewport = document.createElement('div'); viewport.className = 'mds-viewport';
   const stage = document.createElement('div'); stage.className = 'mds-stage';
-  stage.append(svg.cloneNode(true)); viewport.append(stage);
+  const copy = svg.cloneNode(true); prepareSvg(copy); stage.append(copy); viewport.append(stage);
   let scale = 1, x = 0, y = 0, drag;
   const transform = () => stage.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
-  const fit = () => { scale = 1; x = y = 0; transform(); };
+  const fit = () => {
+    stage.style.transform = 'none';
+    const box = copy.getBoundingClientRect();
+    const maxWidth = Math.max(1, viewport.clientWidth - 48);
+    const maxHeight = Math.max(1, viewport.clientHeight - 48);
+    scale = Math.min(1, maxWidth / Math.max(1, box.width), maxHeight / Math.max(1, box.height));
+    x = y = 0; transform();
+  };
   const close = () => { ctrl.abort(); dialog.remove(); ownerSignal.removeEventListener('abort', close); };
   toolbar.append(button('适应', fit, ctrl.signal), button('放大', () => { scale = Math.min(8, scale * 1.25); transform(); }, ctrl.signal), button('缩小', () => { scale = Math.max(.2, scale / 1.25); transform(); }, ctrl.signal), button('下载 SVG', () => saveSvg(svg), ctrl.signal), button('关闭', close, ctrl.signal));
   dialog.append(toolbar, viewport); document.body.append(dialog); dialog.showModal();
+  requestAnimationFrame(fit);
   dialog.addEventListener('cancel', close, { signal: ctrl.signal });
   ownerSignal.addEventListener('abort', close, { once: true });
-  viewport.addEventListener('pointerdown', e => { drag = { x: e.clientX - x, y: e.clientY - y }; viewport.setPointerCapture(e.pointerId); }, { signal: ctrl.signal });
+  window.addEventListener('resize', fit, { signal: ctrl.signal });
+  viewport.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { x: e.clientX - x, y: e.clientY - y }; viewport.setPointerCapture(e.pointerId); }, { signal: ctrl.signal });
   viewport.addEventListener('pointermove', e => { if (drag) { x = e.clientX - drag.x; y = e.clientY - drag.y; transform(); } }, { signal: ctrl.signal });
   viewport.addEventListener('pointerup', () => { drag = null; }, { signal: ctrl.signal });
   viewport.addEventListener('wheel', e => { e.preventDefault(); scale = Math.max(.2, Math.min(8, scale * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); transform(); }, { passive: false, signal: ctrl.signal });
 }
-// Conservative auto-repair for the most common real-world Mermaid breaker:
-// ASCII parentheses inside flowchart/graph node labels and |edge| labels,
-// e.g. `W2[Codex / Claude Code (ACP)]`, which mermaid cannot parse. Quoting
-// the label preserves the text and renders a standard rectangle. Shape
-// brackets (`[( )]` cylinder, `[[ ]]` subroutine) are left untouched, and
-// anything outside flowchart/graph sources is never modified.
+// Conservative auto-repair for the most common real-world Mermaid breakers
+// inside flowchart/graph node labels and |edge| labels:
+// - ASCII parentheses, e.g. `W2[Codex / Claude Code (ACP)]`;
+// - a bare ASCII double quote, e.g. `C[TcpFailed 只留"关联在+拒连/超时"]` (#12),
+//   which mermaid's lexer rejects with `got 'STR'`.
+// Quoting the label preserves the text and renders a standard rectangle; inner
+// double quotes become single quotes because quotes cannot nest inside a
+// quoted label. A label already wrapped in quotes is left untouched on both
+// node and edge paths (previously an already-quoted edge label could be
+// re-wrapped into an escaped `"\"...\""` nest), shape brackets (`[( )]`
+// cylinder, `[[ ]]` subroutine) are never modified, and anything outside
+// flowchart/graph sources is never touched.
 export function repairMermaid(source) {
   if (!/^\s*(?:flowchart|graph)\b/m.test(String(source))) return source;
-  let out = String(source).replace(/\[([^\[\]""\n]+)\]/g, (m, inner) => {
-    if (!/[()]/.test(inner)) return m;
+  const quoted = /^["“”'].*["“”']$/;
+  let out = String(source).replace(/\[([^\[\]\n]+)\]/g, (m, inner) => {
     if (m.startsWith('[(') || m.startsWith('[[')) return m;
+    if (quoted.test(inner)) return m;
+    if (!/[()]/.test(inner) && !inner.includes('"')) return m;
     return '[' + JSON.stringify(inner.replace(/"/g, "'")) + ']';
   });
-  out = out.replace(/\|([^|\n]+)\|/g, (m, inner) => /[()]/.test(inner) ? '|' + JSON.stringify(inner) + '|' : m);
+  out = out.replace(/\|([^|\n]+)\|/g, (m, inner) => {
+    if (quoted.test(inner)) return m;
+    if (!/[()]/.test(inner) && !inner.includes('"')) return m;
+    return '|' + JSON.stringify(inner.replace(/"/g, "'")) + '|';
+  });
   return out;
 }
 // -----------------------------------------------------------------------
@@ -260,10 +444,10 @@ const THEME_LIGHT = {
   fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
   fontSize: '14px',
   textColor: '#1F2937', titleColor: '#111827', classText: '#1F2937',
-  primaryColor: '#3B82F6', primaryTextColor: '#FFFFFF', primaryBorderColor: '#1D4ED8',
-  secondaryColor: '#8B5CF6', secondaryTextColor: '#FFFFFF', secondaryBorderColor: '#7C3AED',
-  tertiaryColor: '#F59E0B', tertiaryTextColor: '#FFFFFF', tertiaryBorderColor: '#D97706',
-  mainBkg: '#3B82F6', nodeBorder: '#1D4ED8', nodeTextColor: '#FFFFFF',
+  primaryColor: '#B5D4F4', primaryTextColor: '#0C447C', primaryBorderColor: '#85B7EB',
+  secondaryColor: '#CECBF6', secondaryTextColor: '#3C3489', secondaryBorderColor: '#AFA9EC',
+  tertiaryColor: '#FAC775', tertiaryTextColor: '#633806', tertiaryBorderColor: '#EF9F27',
+  mainBkg: '#B5D4F4', nodeBorder: '#85B7EB', nodeTextColor: '#0C447C',
   lineColor: '#94A3B8',
   clusterBkg: 'rgba(59,130,246,.07)', clusterBorder: 'rgba(59,130,246,.35)',
   edgeLabelBackground: '#F3F4F6',
@@ -288,10 +472,10 @@ const THEME_DARK = {
   fontFamily: 'system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
   fontSize: '14px',
   textColor: '#E5E7EB', titleColor: '#F9FAFB', classText: '#E5E7EB',
-  primaryColor: '#2563EB', primaryTextColor: '#FFFFFF', primaryBorderColor: '#60A5FA',
-  secondaryColor: '#7C3AED', secondaryTextColor: '#FFFFFF', secondaryBorderColor: '#A78BFA',
-  tertiaryColor: '#D97706', tertiaryTextColor: '#FFFFFF', tertiaryBorderColor: '#FBBF24',
-  mainBkg: '#2563EB', nodeBorder: '#60A5FA', nodeTextColor: '#FFFFFF',
+  primaryColor: '#1F3B5B', primaryTextColor: '#DBEAFE', primaryBorderColor: '#85B7EB',
+  secondaryColor: '#302C5A', secondaryTextColor: '#E6E4FF', secondaryBorderColor: '#AFA9EC',
+  tertiaryColor: '#5A3B12', tertiaryTextColor: '#FEF0C7', tertiaryBorderColor: '#EF9F27',
+  mainBkg: '#1F3B5B', nodeBorder: '#85B7EB', nodeTextColor: '#DBEAFE',
   lineColor: '#64748B',
   clusterBkg: 'rgba(148,163,184,.08)', clusterBorder: 'rgba(148,163,184,.30)',
   edgeLabelBackground: '#111827',
@@ -311,7 +495,11 @@ const THEME_DARK = {
   git0: VIVID[0], git1: VIVID[1], git2: VIVID[2], git3: VIVID[3], git4: VIVID[4], git5: VIVID[5], git6: VIVID[6], git7: VIVID[7],
   cScale0: VIVID[0], cScale1: VIVID[1], cScale2: VIVID[2], cScale3: VIVID[3], cScale4: VIVID[4], cScale5: VIVID[5], cScale6: VIVID[6], cScale7: VIVID[7], cScale8: VIVID[8], cScale9: VIVID[9], cScale10: VIVID[10], cScale11: VIVID[11],
 };
-function diagramCard(pre, dark, signal) {
+function diagramCard(pre, dark, ownerSignal) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  ownerSignal.addEventListener('abort', () => controller.abort(), { once: true, signal });
+  if (ownerSignal.aborted) controller.abort();
   const source = pre.textContent;
   const card = document.createElement('section'); card.className = 'mds-diagram'; card.dataset.state = 'loading';
   const toolbar = document.createElement('div'); toolbar.className = 'mds-toolbar';
@@ -322,10 +510,12 @@ function diagramCard(pre, dark, signal) {
   const graph = button('图形', () => { pane.hidden = false; pre.hidden = true; graph.setAttribute('aria-pressed', 'true'); code.setAttribute('aria-pressed', 'false'); }, signal);
   const code = button('源码', () => { pane.hidden = true; pre.hidden = false; graph.setAttribute('aria-pressed', 'false'); code.setAttribute('aria-pressed', 'true'); }, signal);
   graph.setAttribute('aria-pressed', 'true'); code.setAttribute('aria-pressed', 'false');
+  const fit = button('适应宽度', () => { const svg = pane.querySelector('svg'); if (svg) setSvgFit(svg, fit, svg.dataset.mdsFitWidth !== 'true'); }, signal);
+  fit.setAttribute('aria-pressed', 'false');
   const full = button('全屏', () => { const svg = pane.querySelector('svg'); if (svg) openFullscreen(svg, signal); }, signal);
   const download = button('下载 SVG', () => { const svg = pane.querySelector('svg'); if (svg) saveSvg(svg); }, signal);
-  full.disabled = download.disabled = true;
-  toolbar.append(label, graph, code, full, download);
+  full.disabled = download.disabled = fit.disabled = true;
+  toolbar.append(label, graph, code, fit, full, download);
   queue = queue.catch(() => {}).then(async () => {
     await nextIdle();
     if (signal.aborted || !card.isConnected) return;
@@ -341,6 +531,7 @@ function diagramCard(pre, dark, signal) {
         const cachedEl = pane.querySelector('svg');
         if (!cachedEl) throw new Error('图表引擎没有返回 SVG。');
         cachedEl.setAttribute('role', 'img'); cachedEl.setAttribute('aria-label', 'Mermaid 图表');
+        prepareSvg(cachedEl);
         return;
       }
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'base', themeVariables: dark ? THEME_DARK : THEME_LIGHT, htmlLabels: false, flowchart: { htmlLabels: false, curve: 'basis', nodeSpacing: 45, rankSpacing: 55 }, maxTextSize: MAX_DIAGRAM, maxEdges: 2000 });
@@ -350,12 +541,13 @@ function diagramCard(pre, dark, signal) {
       const el = pane.querySelector('svg');
       if (!el) throw new Error('图表引擎没有返回 SVG。');
       el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Mermaid 图表');
+      prepareSvg(el);
       if (src.length <= 15_000 && svg.length <= 80_000) remember(SVG_CACHE, cacheKey, svg, SVG_CACHE_MAX);
     };
     try {
       await draw(source);
       if (signal.aborted || !card.isConnected) return;
-      card.dataset.state = 'ok'; full.disabled = download.disabled = false; diagnostics.diagrams++;
+      card.dataset.state = 'ok'; full.disabled = download.disabled = fit.disabled = false; diagnostics.diagrams++;
     } catch (first) {
       if (signal.aborted) return;
       // Retry once with the conservative repair before surfacing an error.
@@ -365,17 +557,17 @@ function diagramCard(pre, dark, signal) {
           await draw(fixed);
           if (signal.aborted || !card.isConnected) return;
           label.textContent = 'Mermaid · 已自动修复';
-          card.dataset.state = 'ok'; full.disabled = download.disabled = false; diagnostics.diagrams++; diagnostics.repaired++;
+          card.dataset.state = 'ok'; full.disabled = download.disabled = fit.disabled = false; diagnostics.diagrams++; diagnostics.repaired++;
           return;
         } catch { /* fall through to the error state with both attempts failed */ }
       }
       if (signal.aborted) return;
       card.dataset.state = 'error'; error.hidden = false;
-      error.textContent = `图表未能绘制：${first.message || first}\n若为语法问题，请修正后重新打开；常见错误：节点标签中的英文括号需写为 ["文字 (括号)"]。`;
+      error.textContent = `图表未能绘制：${first.message || first}\n若为语法问题，请修正后重新打开；常见错误：节点标签中的英文括号需写为 ["文字 (括号)"]，英文双引号需改写为单引号或全角引号。`;
       pane.hidden = true; pre.hidden = false; diagnostics.errors++;
     }
   });
-  return queue;
+  return { card, done: queue, dispose: () => controller.abort() };
 }
 export function mountMarkdown(root, text, { documentPath, dark = false, openFile, resourceAddress } = {}) {
   const controller = new AbortController(); const { signal } = controller;
@@ -413,19 +605,23 @@ export function mountMarkdown(root, text, { documentPath, dark = false, openFile
       }
     }
   });
-  const jobs = [...root.querySelectorAll('pre.mds-diagram-source')].map(pre => diagramCard(pre, dark, signal));
+  const jobs = [...root.querySelectorAll('pre.mds-diagram-source')].map(pre => diagramCard(pre, dark, signal).done);
   // Hydrate mds-diagram widget placeholders: swap escaped SVG source for the
   // sanitized, themed widget body. SVG <style> survives via the svg profile.
   root.querySelectorAll('pre.mds-widget-src').forEach(pre => {
     const holder = pre.closest('.mds-widget');
     if (!holder) return;
     const title = holder.querySelector('.mds-widget-title')?.textContent || '';
+    const bar = holder.querySelector('.mds-widget-title');
+    const label = document.createElement('span'); label.className = 'mds-widget-label'; label.textContent = title;
+    bar.replaceChildren(label);
     const clean = DOMPurify.sanitize(pre.textContent, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'foreignObject'] });
     if (!/<svg[\s>]/i.test(clean)) return;
     const body = document.createElement('div'); body.className = 'mds-widget-body'; body.innerHTML = clean;
     const svg = body.querySelector('svg');
-    if (svg) { svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; }
     pre.replaceWith(body);
+    if (svg) { prepareSvg(svg); ensureSvgTextContrast(svg); }
+    if (svg && bar) addWidgetControls(bar, svg, signal);
     if (title) diagnostics.widgets++;
   });
   diagnostics.documents++;
@@ -434,8 +630,9 @@ export function mountMarkdown(root, text, { documentPath, dark = false, openFile
 }
 
 // -----------------------------------------------------------------------
-// 对话内 Mermaid 渲染：MutationObserver 监听聊天流，把官方 CodeBlock 里的
-// mermaid 围栏就地转成图表卡片。与右侧文档预览共用 diagramCard / repair /
+// 对话内 Mermaid / 数学公式渲染：MutationObserver 监听聊天流，把官方 CodeBlock 里的
+// mermaid 围栏就地转成图表卡片，把数学公式块就地转成 KaTeX 卡片（定界符识别与
+// 防误判启发式复刻 dsh-TUI）。与右侧文档预览共用 diagramCard / repair /
 // 队列，因此自动修复、主题适配行为一致。排除区（自身渲染产物、dsh-mermaid
 // 的产物）避免同一块被渲染两次。
 // -----------------------------------------------------------------------
@@ -448,23 +645,17 @@ const MERMAID_TYPES = new Set([
   'packet', 'architecture-beta', 'sankey-beta', 'xychart-beta', 'zenuml',
 ]);
 const MERMAID_LANG_RE = /^language-(?:mermaid|mermaidjs|mmd)$/i;
-/** A diagram keyword followed by one of these starts ordinary code, not a header. */
-const CODE_AFTER_TYPE_RE = /^[=(.[,{<+*/%&|^~!?:;"'`\\]/;
-
+function diagramTypeOf(source) {
+  const m = /^\s*([A-Za-z][\w-]*)/.exec(source || '');
+  return m ? m[1] : '';
+}
 function isMermaidCodeBlock(code) {
   const pre = code?.closest?.('pre');
   if (!pre) return false;
   const classes = Array.from(code.classList || []);
   if (classes.some((n) => MERMAID_LANG_RE.test(n))) return true;
   if (classes.some((n) => /^language-/i.test(n))) return false;
-  // DSH code blocks carry no 'language-*' class (highlighted ones are shiki
-  // markup), so the class checks above never decide for chat content and the
-  // header has to be inspected instead. A diagram header continues with
-  // whitespace or ends right after the keyword; 'graph = {}' and 'pie(x)' are
-  // ordinary code that merely starts with a keyword and must not be wrapped.
-  const m = /^\s*([A-Za-z][\w-]*)([\s\S]*)$/.exec(code.textContent || '');
-  if (!m || !MERMAID_TYPES.has(m[1])) return false;
-  return !CODE_AFTER_TYPE_RE.test(m[2].trimStart());
+  return MERMAID_TYPES.has(diagramTypeOf((code.textContent || '').trim()));
 }
 
 const chatEntries = new Map(); // code element -> { wrapper?, pre?, timer?, text? }
@@ -472,15 +663,54 @@ const CHAT_STABLE_MS = 400;
 let chatSignal = null;
 
 function isInsideExcluded(el) {
-  return !!el.closest?.('.mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget');
+  return !!el.closest?.('.mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget, .mds-math');
 }
 /** Lenient widget match: a code block whose content is an inline SVG document,
  *  regardless of fence language (models often omit it). */
 const isSvgSource = (t) => /^\s*<svg[\s>]/i.test(String(t || ''));
+
+// ── Chat math detection ──────────────────────────────────────────────
+const MATH_LANG_RE = /^language-(?:math|latex|tex)$/i;
+/** Heuristics ported from dsh-TUI: avoid treating prices/shell vars/prose as math. */
+function looksLikeMath(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  // Block math: $$...$$, \[...\], \begin{align} etc.
+  if (/^\$\$[\s\S]*\$\$$/m.test(t)) return true;
+  if (/^\\\[[\s\S]*\\\]$/m.test(t)) return true;
+  if (/^\\begin\{(?:equation|align|alignat|gather|multline|flalign|eqnarray|displaymath)\}/.test(t)) return true;
+  // Inline math: $...$ with non-space after opener, non-digit/non-space before closer
+  const m = /^\$([^$\n]+)\$$/.exec(t);
+  if (m) {
+    const body = m[1];
+    if (body.length < 1) return false;
+    // Reject pure numbers / ALL-CAPS / prices / shell vars
+    if (/^\d+$/.test(body)) return false;
+    if (/^[A-Z][A-Z0-9_]*$/.test(body)) return false;
+    if (/^\$[\d,.$]/.test(t)) return false; // price like $5, $10
+    if (/^\$\{/.test(t)) return false; // shell var ${PATH}
+    return true;
+  }
+  // \( ... \)
+  if (/^\\\([\s\S]*\\\)$/.test(t)) return true;
+  return false;
+}
+function isMathCodeBlock(code) {
+  const pre = code?.closest?.('pre');
+  if (!pre) return false;
+  const classes = Array.from(code.classList || []);
+  if (classes.some((n) => MATH_LANG_RE.test(n))) return true;
+  if (classes.some((n) => /^language-/i.test(n))) return false;
+  return looksLikeMath(code.textContent || '');
+}
+
 function disposeChat(code) {
   const entry = chatEntries.get(code);
   if (!entry) return;
   if (entry.timer) clearTimeout(entry.timer);
+  entry.disposeDiagram?.();
+  entry.removeWidgetAbort?.();
+  entry.widgetController?.abort();
   // Put the original pre back before removing the wrapper, so React-owned
   // DOM stays where the framework placed it.
   if (entry.wrapper && entry.wrapper.isConnected) {
@@ -502,12 +732,91 @@ function widgetCardFromCode(code, dark) {
   const bar = document.createElement('div'); bar.className = 'mds-widget-title'; bar.textContent = title || '图表';
   const body = document.createElement('div'); body.className = 'mds-widget-body'; body.innerHTML = clean;
   const svg = body.querySelector('svg');
-  if (svg) { svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto'; }
   pre.before(card); pre.hidden = true; card.append(bar, body, pre);
+  if (svg) { prepareSvg(svg); ensureSvgTextContrast(svg); }
+  const entry = chatEntries.get(code);
+  if (svg && entry) {
+    entry.widgetController = new AbortController();
+    const ownerSignal = chatSignal.signal;
+    const abortWidget = () => entry.widgetController?.abort();
+    ownerSignal.addEventListener('abort', abortWidget, { once: true });
+    entry.removeWidgetAbort = () => ownerSignal.removeEventListener('abort', abortWidget);
+    addWidgetControls(bar, svg, entry.widgetController.signal);
+  }
   diagnostics.widgets++;
   return card;
 }
-export function watchMermaid(target, { getDark = () => false, chatRootSelector = null } = {}) {
+
+/** Build a math formula card for chat-side code blocks. */
+function mathCardFromCode(code, dark) {
+  const pre = code.closest('pre');
+  if (!pre) return null;
+  const source = (code.textContent || '').trim();
+  const card = document.createElement('section');
+  card.className = 'mds-math';
+  card.dataset.state = 'ok';
+  const bar = document.createElement('div');
+  bar.className = 'mds-toolbar';
+  const label = document.createElement('span');
+  label.className = 'mds-badge';
+  label.textContent = '公式';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = '源码';
+  toggle.setAttribute('aria-pressed', 'false');
+  const pane = document.createElement('div');
+  pane.className = 'mds-math-pane';
+  const errorPane = document.createElement('pre');
+  errorPane.className = 'mds-math-error';
+  errorPane.hidden = true;
+  errorPane.textContent = source;
+
+  // Try KaTeX render. On failure, degrade to raw TeX source (no red error markup).
+  let html = null;
+  let isBlock = /^\$\$|^\\\(|^\\\[|^\\begin/.test(source);
+  try {
+    let tex = source;
+    if (/^\$\$([\s\S]*)\$\$$/.test(tex)) tex = tex.replace(/^\$\$([\s\S]*)\$\$$/, '$1').trim();
+    else if (/^\\\(([\s\S]*)\\\)$/.test(tex)) tex = tex.replace(/^\\\(([\s\S]*)\\\)$/, '$1').trim();
+    else if (/^\\\[([\s\S]*)\\\]$/.test(tex)) tex = tex.replace(/^\\\[([\s\S]*)\\\]$/, '$1').trim();
+    else if (/^\$([^$\n]+)\$$/.test(tex)) tex = tex.replace(/^\$([^$\n]+)\$$/, '$1').trim();
+    html = katex.renderToString(tex, { displayMode: isBlock, throwOnError: true, trust: false, strict: 'warn', maxExpand: 1000 });
+  } catch { html = null; }
+
+  if (html) {
+    pane.innerHTML = html;
+    card.dataset.state = 'ok';
+  } else {
+    pane.hidden = true;
+    errorPane.hidden = false;
+    card.dataset.state = 'error';
+  }
+
+  toggle.addEventListener('click', () => {
+    const showing = toggle.getAttribute('aria-pressed') === 'true';
+    if (showing) {
+      pane.hidden = false;
+      errorPane.hidden = true;
+      toggle.textContent = '源码';
+      toggle.setAttribute('aria-pressed', 'false');
+    } else {
+      pane.hidden = true;
+      errorPane.hidden = false;
+      errorPane.textContent = source;
+      toggle.textContent = '公式';
+      toggle.setAttribute('aria-pressed', 'true');
+    }
+  });
+
+  bar.append(label, toggle);
+  pre.before(card);
+  card.append(bar, pane, errorPane, pre);
+  pre.hidden = true;
+  diagnostics.widgets++;
+  return card;
+}
+
+export function watchMermaid(target, { getDark = () => false } = {}) {
   if (typeof document === 'undefined' || !target) return { dispose() {}, rebuildAll() {} };
   if (!chatSignal || chatSignal.signal.aborted) chatSignal = new AbortController();
   const schedule = (code) => {
@@ -522,12 +831,16 @@ export function watchMermaid(target, { getDark = () => false, chatRootSelector =
       if (!pre) return;
       const source = (code.textContent || '').trim();
       if (isSvgSource(source)) { entry.wrapper = widgetCardFromCode(code, getDark()); if (entry.wrapper) return; }
+      if (isMathCodeBlock(code)) { entry.wrapper = mathCardFromCode(code, getDark()); if (entry.wrapper) return; }
       if (!isMermaidCodeBlock(code)) { disposeChat(code); return; }
-      entry.wrapper = diagramCard(pre, getDark(), chatSignal.signal);
+      const diagram = diagramCard(pre, getDark(), chatSignal.signal);
+      entry.wrapper = diagram.card;
+      entry.renderPromise = diagram.done;
+      entry.disposeDiagram = diagram.dispose;
     }, CHAT_STABLE_MS);
     chatEntries.set(code, entry);
   };
-  const handle = (mutations) => {
+  const observer = new MutationObserver((mutations) => {
     const seen = new Set();
     for (const m of mutations) {
       if (m.type === 'childList') {
@@ -539,9 +852,10 @@ export function watchMermaid(target, { getDark = () => false, chatRootSelector =
         }
         for (const n of m.removedNodes) {
           if (n.nodeType !== Node.ELEMENT_NODE) continue;
-          n.querySelectorAll?.('.mds-diagram').forEach((card) => {
+          n.querySelectorAll?.('.mds-diagram, .mds-widget').forEach(card => {
             const pre = card.querySelector(':scope > pre');
-            if (pre) { const c = pre.querySelector(':scope > code'); if (c) chatEntries.delete(c); }
+            const code = pre?.querySelector(':scope > code');
+            if (code && !code.isConnected) disposeChat(code);
           });
         }
       } else if (m.type === 'characterData') {
@@ -552,45 +866,29 @@ export function watchMermaid(target, { getDark = () => false, chatRootSelector =
     }
     // GC entries whose card left the DOM (message unmounted / list virtualization)
     for (const [code, entry] of chatEntries) {
-      if (entry.wrapper && !entry.wrapper.isConnected) chatEntries.delete(code);
+      if (entry.wrapper && !entry.wrapper.isConnected) disposeChat(code);
     }
     for (const code of seen) {
       if (!code.isConnected) continue;
-      if (isInsideExcluded(code)) continue; // already rendered (by us or dsh-mermaid)
       const entry = chatEntries.get(code);
+      // Foreign widgets (document preview / dsh-mermaid) stay excluded. Our own
+      // wrapped blocks must NOT be skipped: during streaming the card was built
+      // from a partial window and the pre now lives INSIDE the card, so this
+      // entry path is the only thing that can rebuild it once the full text lands.
+      if (!entry && isInsideExcluded(code)) continue;
       if (entry && entry.wrapper) {
         if ((code.textContent || '').trim() === entry.text) continue;
         disposeChat(code); // stream rewrote the diagram: rebuild from scratch
       }
       // Gate must admit BOTH mermaid blocks and bare-SVG widget blocks —
       // the timer callback triages (svg → widget card, mermaid → diagram card).
-      if (isMermaidCodeBlock(code) || isSvgSource(code.textContent)) schedule(code);
+      if (isMermaidCodeBlock(code) || isSvgSource(code.textContent) || isMathCodeBlock(code)) schedule(code);
     }
-  };
-  // The transcript is the only region that can hold assistant code blocks, so
-  // watching it instead of document.body keeps this callback off every
-  // unrelated DOM change (sidebar, composer, toasts). The transcript mounts and
-  // unmounts with the session view, hence the periodic reconcile; that is far
-  // cheaper than a subtree observer on body just to discover it.
-  const roots = new Map();
-  const attach = (el) => {
-    if (roots.has(el)) return;
-    const obs = new MutationObserver(handle);
-    obs.observe(el, { childList: true, subtree: true, characterData: true });
-    roots.set(el, obs);
-  };
-  const detach = (el) => { const obs = roots.get(el); if (obs) { obs.disconnect(); roots.delete(el); } };
-  const syncRoots = () => {
-    const all = chatRootSelector ? Array.from(document.querySelectorAll(chatRootSelector)) : [];
-    // The attribute sits on both the transcript column and each group's content
-    // seat; keeping only the outermost roots avoids handling one mutation twice.
-    const wanted = all.filter((el) => !el.parentElement?.closest(chatRootSelector));
-    if (wanted.length === 0) { attach(target); return; }
-    for (const el of [...roots.keys()]) if (!wanted.includes(el)) detach(el);
-    for (const el of wanted) attach(el);
-  };
-  syncRoots();
-  const reconcile = chatRootSelector ? setInterval(syncRoots, 1000) : null;
+  });
+  observer.observe(target, { childList: true, subtree: true, characterData: true });
+  target.querySelectorAll('pre > code').forEach(code => {
+    if (isMermaidCodeBlock(code) || isSvgSource(code.textContent) || isMathCodeBlock(code)) schedule(code);
+  });
   const rebuildAll = () => {
     for (const code of [...chatEntries.keys()]) {
       const entry = chatEntries.get(code);
@@ -598,16 +896,20 @@ export function watchMermaid(target, { getDark = () => false, chatRootSelector =
       if (entry?.wrapper?.classList?.contains('mds-widget')) continue;
       if (!code.isConnected) { disposeChat(code); continue; }
       disposeChat(code);
-      if (isMermaidCodeBlock(code) || isSvgSource(code.textContent)) schedule(code);
+      if (isMermaidCodeBlock(code) || isSvgSource(code.textContent) || isMathCodeBlock(code)) schedule(code);
     }
   };
   return {
     dispose() {
-      if (reconcile) clearInterval(reconcile);
-      for (const el of [...roots.keys()]) detach(el);
+      observer.disconnect();
       for (const code of [...chatEntries.keys()]) disposeChat(code);
       chatSignal = null;
     },
     rebuildAll,
   };
 }
+
+// Tree-shaking guard: attach these functions to globalThis so esbuild keeps them.
+// They are called from watchMermaid closures but the minifier cannot always
+// prove reachability across the dynamic dispatch boundary.
+globalThis.__mdsMath = { looksLikeMath, isMathCodeBlock, mathCardFromCode };
