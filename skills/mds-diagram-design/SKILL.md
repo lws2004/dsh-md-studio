@@ -1,6 +1,6 @@
 ---
 name: mds-diagram-design
-description: 绘制高质量 SVG 示意图（架构图、流程图、分层图、对比图）。当需要在 DSH 对话或 Markdown 文档中输出 mds-diagram 图表、手写 SVG 图形、或要求"画个架构图/流程图/示意图"时使用——保证配色对比度达标（正文 ≥4.5:1，禁止浅底白字）、布局合理、关系明确、深浅主题都可读，并附带可运行的对比度检查脚本。
+description: 绘制高质量 SVG 示意图（架构图、流程图、分层图、对比图）。当需要在 DSH 对话或 Markdown 文档中输出 mds-diagram 图表、手写 SVG 图形、或要求"画个架构图/流程图/示意图"时使用——保证配色对比度达标（正文 ≥4.5:1，禁止浅底白字）、布局合理、关系明确、深浅主题都可读，并附带可运行的对比度检查脚本。 不要用于数据图表与趋势图（走 viz-render）。
 metadata:
   vendor: dsh-md-studio
   version: "1.1"
