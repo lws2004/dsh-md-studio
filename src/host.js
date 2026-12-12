@@ -3,26 +3,40 @@
 // 1. Serves an optional vendored mermaid runtime from ./runtime (offline mode).
 // 2. Registers a system-prompt section teaching the model the mds-diagram
 //    fence and the theme-variable text rule (the full drawing spec ships as
-//    the mds-diagram-design skill, installed below).
-// 3. Registers the bundled drawing-spec skill as a skill provider, so any model
-//    can load it on demand; the user skills root keeps no copy, so a local
-//    refresh is never overwritten by the next start.
+//    the mds-diagram-design skill, registered below).
+// 3. Registers the bundled drawing-spec skill through ctx.skills.registerProvider:
+//    the package copy is the only source, read fresh on every list/get. Nothing
+//    is written to the user skills root, so user files are never overwritten and
+//    an upgrade is picked up immediately. A copy left behind by <=1.3.16 is
+//    removed only when its bytes match a shipped SKILL.md exactly; user-edited
+//    copies are left untouched (and reported once, since they take precedence).
 
-import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm, rmdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { join, normalize, sep, dirname } from "node:path";
+import { join, normalize, sep } from "node:path";
+import { homedir } from "node:os";
 
 const name = "dsh-md-studio";
-const inject = ["webServer", "systemPrompt"];
+const inject = ["webServer", "systemPrompt", "skills"];
 
 const RUNTIME_ROUTE = "/dsh-md-studio/runtime";
 const runtimeDir = fileURLToPath(new URL("./runtime", import.meta.url));
 const SKILL_NAME = "mds-diagram-design";
-const SKILL_PROVIDER = "dsh-md-studio";
-const SKILL_RANK = 600;
-const SKILL_INVOCATION = { modelInvocable: true, userInvocable: true };
-const skillFile = fileURLToPath(new URL("../skills/mds-diagram-design/SKILL.md", import.meta.url));
+const PROVIDER_NAME = name;
+// Mirrors BUNDLED_SKILL_RANK in @deepseek-ai/dsh-skill (lower rank wins).
+const BUNDLED_SKILL_RANK = 600;
+const skillSrcDir = fileURLToPath(new URL("../skills/mds-diagram-design", import.meta.url));
+const skillSrcFile = join(skillSrcDir, "SKILL.md");
+
+// SHA-256 (LF-normalized) of every SKILL.md shipped through v1.3.16. Used only to
+// recognize copies this plugin wrote itself; any other content is treated as user
+// work and never removed.
+const LEGACY_SKILL_SHA256 = [
+  "0a92a59e9bce702639afe1ecbf44a254508d9c355c1d17bc7071eb990589601f", // 1.3.3–1.3.4
+  "8d6effcfa7389f6f11c15f247b177489e2bf3344d090bac7e8897aea5e747296", // 1.3.5–1.3.12
+  "1888bd7cc89c0cd93fbaf1054a2edb9272b0660db2735db4e5504ce5a89d349d", // 1.3.13–1.3.16
+];
 
 const MIME = {
   ".js": "text/javascript; charset=utf-8",
@@ -106,37 +120,100 @@ function createRuntimeHandler(dir = runtimeDir) {
     }
   };
 }
-/** Read the bundled SKILL.md body and description; reject incomplete frontmatter. */
-function readBundledSkill() {
-  const raw = readFileSync(skillFile, "utf8");
-  if (!raw.startsWith("---\n")) throw new Error("SKILL.md 的 frontmatter 缺少起始 ---");
-  const end = raw.indexOf("\n---\n", 4);
-  if (end < 0) throw new Error("SKILL.md 的 frontmatter 缺少闭合 ---");
-  const matched = /^description:\s*(.+)$/m.exec(raw.slice(4, end));
-  if (matched === null) throw new Error("SKILL.md 的 frontmatter 缺少 description");
-  const description = matched[1].trim().replace(/^["']/, "").replace(/["']$/, "");
-  return {
-    content: raw.slice(end + 5),
-    candidate: {
-      name: SKILL_NAME,
-      description,
-      invocation: SKILL_INVOCATION,
-      source: "bundled",
-      provider: SKILL_PROVIDER,
-      path: skillFile,
-      resourceBase: { kind: "directory", path: dirname(skillFile) },
-    },
-  };
+
+// Minimal YAML-frontmatter reader: the bundled skill only needs `description`,
+// and reading it here keeps the package file authoritative on every list/get.
+function parseSkillMarkdown(text) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/.exec(text);
+  if (match === null) return { meta: {}, body: text };
+  const meta = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const entry = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
+    if (entry !== null && entry[2] !== "") meta[entry[1]] = entry[2].trim().replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return { meta, body: text.slice(match[0].length) };
 }
 
-/** Build a provider per call: the SKILL.md file stays the single source. */
-function bundledSkillProvider() {
-  const { candidate, content } = readBundledSkill();
-  return {
-    name: SKILL_PROVIDER,
-    list: () => Promise.resolve([{ ...candidate, rank: SKILL_RANK, locator: candidate.path }]),
-    get: () => Promise.resolve({ ...candidate, content }),
-  };
+function skillDescription(meta, body) {
+  const described = typeof meta.description === "string" ? meta.description.trim() : "";
+  if (described !== "") return described;
+  for (const line of body.split(/\r?\n/)) {
+    const text = line.trim();
+    if (text !== "" && !text.startsWith("#")) return text.slice(0, 300);
+  }
+  return `${SKILL_NAME} drawing specification`;
+}
+
+async function readBundledSkill(options) {
+  const raw = await readFile(skillSrcFile, { encoding: "utf8", signal: options?.signal });
+  options?.signal?.throwIfAborted?.();
+  const { meta, body } = parseSkillMarkdown(raw);
+  return { description: skillDescription(meta, body), content: body.trim(), path: skillSrcFile };
+}
+
+const INVOCATION = { modelInvocable: true, userInvocable: true };
+
+const skillProvider = {
+  name: PROVIDER_NAME,
+  async list(options) {
+    let skill;
+    try {
+      skill = await readBundledSkill(options);
+    } catch (error) {
+      if (error?.code === "ENOENT") return []; // skill not bundled — noop
+      throw error;
+    }
+    return [{
+      name: SKILL_NAME,
+      description: skill.description,
+      invocation: { ...INVOCATION },
+      provider: PROVIDER_NAME,
+      source: "bundled",
+      rank: BUNDLED_SKILL_RANK,
+      locator: { path: skillSrcFile, directory: skillSrcDir },
+      resourceBase: { kind: "directory", path: skillSrcDir },
+      path: skill.path,
+    }];
+  },
+  async get(_candidate, options) {
+    let skill;
+    try {
+      skill = await readBundledSkill(options);
+    } catch (error) {
+      if (error?.code === "ENOENT") return undefined;
+      throw error;
+    }
+    return {
+      name: SKILL_NAME,
+      description: skill.description,
+      invocation: { ...INVOCATION },
+      provider: PROVIDER_NAME,
+      source: "bundled",
+      resourceBase: { kind: "directory", path: skillSrcDir },
+      path: skill.path,
+      content: skill.content,
+    };
+  },
+};
+
+// Remove a legacy copy only when it is byte-for-byte a shipped SKILL.md.
+// Returns { removed, reason, path }: reason is "missing" | "edited" | "legacy-copy".
+async function removeLegacySkillCopy() {
+  const dir = join(homedir(), ".agents", "skills", SKILL_NAME);
+  const file = join(dir, "SKILL.md");
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return { removed: false, reason: "missing", path: file };
+  }
+  const digest = createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  if (!LEGACY_SKILL_SHA256.includes(digest)) return { removed: false, reason: "edited", path: file };
+  await rm(file, { force: true });
+  try {
+    await rmdir(dir); // only when the user left nothing else in it
+  } catch { /* keep the directory and any user files */ }
+  return { removed: true, reason: "legacy-copy", path: file };
 }
 
 function apply(ctx) {
@@ -157,15 +234,20 @@ function apply(ctx) {
     }),
     "dsh-md-studio: diagram design guidelines",
   );
-  // Register the bundled skill on the root lifecycle: the user skills root keeps no copy.
-  const rootCtx = ctx.root ?? ctx;
-  try {
-    rootCtx.inject(["skills"], (skillCtx) => {
-      skillCtx.skills.registerProvider(() => bundledSkillProvider());
-    });
-  } catch (error) {
-    console.error("[dsh-md-studio] skill 注册失败, 本进程不提供 " + SKILL_NAME + ": " + String(error));
-  }
+  ctx.effect(
+    () => ctx.skills.registerProvider(() => skillProvider),
+    "dsh-md-studio: bundled drawing-spec skill",
+  );
+  removeLegacySkillCopy()
+    .then((result) => {
+      if (result.reason === "edited") {
+        ctx.logger?.warn?.(
+          `dsh-md-studio: ${result.path} is not a shipped copy; leaving it untouched ` +
+          "(it overrides the bundled skill until removed)",
+        );
+      }
+    })
+    .catch(() => {});
 }
 
-export { apply, createRuntimeHandler, inject, name };
+export { apply, createRuntimeHandler, inject, name, removeLegacySkillCopy, skillProvider };
