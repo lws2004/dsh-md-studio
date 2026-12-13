@@ -111,6 +111,15 @@ await page.waitForTimeout(500);
 assert.equal(await page.evaluate(() => window.__dshMdStudio.documents), rendersBeforeEofFlip, 'eof flip must not rebuild the document');
 assert.equal(await page.locator('[data-mds-root] .mds-diagram[data-state="ok"] svg').count(), 6);
 assert.ok((await page.locator('[data-mds-root] .mds-diagram').first().locator('svg').textContent()).includes('打开文件'), 'flowchart SVG must retain visible node labels');
+// Regression (2026-11-10): SKILL.md 的 YAML frontmatter 不得被当正文渲染;
+// 占位符尖括号(如 mcp:<server>/<tool>)不得被 DOMPurify 当标签连同内容剥掉。
+await page.evaluate(text => window.__render(text), '---\nname: mcp-cheatsheet\ndescription: >-\n  DSH MCP 调用速查。\n---\n\n工具 id 形如 mcp:<server>/<tool>。');
+await page.waitForSelector('.mds-document[data-state="ready"]');
+const fmText = await page.locator('.mds-document').textContent();
+assert.ok(!fmText.includes('description: >-'), 'frontmatter 应被剥离, 实际渲染出 description 行: ' + fmText.slice(0, 80));
+assert.ok(!fmText.includes('name: mcp-cheatsheet'), 'frontmatter 应被剥离, 实际渲染出 name 行');
+assert.ok(fmText.includes('<server>'), '未知标签应转义为可见文本, 实际被吞掉');
+assert.ok(fmText.includes('<tool>'), '未知标签应转义为可见文本, 实际被吞掉');
 assert.equal(await page.locator('[data-mds-root] .mds-badge', { hasText: '已自动修复' }).count(), 2, 'parenthesised and bare-quote node labels must be auto-repaired');
 // Mermaid renders long labels as positioned tspans; concatenated text may drop
 // inter-word spaces, so compare whitespace-insensitively.
@@ -388,7 +397,7 @@ await page.evaluate(() => { window.__root.unmount(); window.__effects.reverse().
 assert.equal(await page.locator('style[data-plugin="dsh-md-studio"]').count(), 0);
 assert.equal(errors.length, 0, JSON.stringify(errors));
 assert.equal(network.length, 0, 'Renderer should make zero network requests: '+JSON.stringify(network));
-const result = {passed:true,browser:await browser.version(),nativeSlot:registration.options.key,svgDiagrams:6,externalRequests:network.length,pageErrors:errors.length,checks:['GFM table','task lists','footnotes','inline and block KaTeX','syntax highlight','four Mermaid types','mermaid syntax auto-repair','mermaid bare-quote auto-repair','source toggle','fullscreen','SVG download','dark theme rerender','invalid diagram isolation','HTML sanitization','file switching','plugin disposal','chat mermaid rendering','chat streaming stability','chat no-double-render','chat bare-svg widget','plain code untouched','chat theme rebuild','doc mds-diagram widget','doc bare-svg widget','chat disposal'],status};
+const result = {passed:true,browser:await browser.version(),nativeSlot:registration.options.key,svgDiagrams:6,externalRequests:network.length,pageErrors:errors.length,checks:['GFM table','task lists','footnotes','inline and block KaTeX','syntax highlight','four Mermaid types','mermaid syntax auto-repair','mermaid bare-quote auto-repair','source toggle','fullscreen','SVG download','dark theme rerender','invalid diagram isolation','HTML sanitization','frontmatter stripping','unknown tag escaping','file switching','plugin disposal','chat mermaid rendering','chat streaming stability','chat no-double-render','chat bare-svg widget','plain code untouched','chat theme rebuild','doc mds-diagram widget','doc bare-svg widget','chat disposal'],status};
 await writeFile(resolve(root,'test/artifacts/result.json'),JSON.stringify(result,null,2));
 console.log(JSON.stringify(result,null,2));
 await browser.close();

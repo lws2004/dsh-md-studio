@@ -13,3 +13,6 @@ Thumbs.db
 
 # local env
 .env
+
+# safe-replace rollback copies (runtime artifacts, not source)
+lib/.safe-replace-backups/
