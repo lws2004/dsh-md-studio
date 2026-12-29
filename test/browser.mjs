@@ -120,6 +120,9 @@ assert.ok(!fmText.includes('description: >-'), 'frontmatter 应被剥离, 实际
 assert.ok(!fmText.includes('name: mcp-cheatsheet'), 'frontmatter 应被剥离, 实际渲染出 name 行');
 assert.ok(fmText.includes('<server>'), '未知标签应转义为可见文本, 实际被吞掉');
 assert.ok(fmText.includes('<tool>'), '未知标签应转义为可见文本, 实际被吞掉');
+// frontmatter case overwrote the sample document; re-render it before the sample-based diagram checks.
+await page.evaluate(text => window.__render(text), sample);
+await page.waitForSelector('.mds-document[data-state="ready"]');
 assert.equal(await page.locator('[data-mds-root] .mds-badge', { hasText: '已自动修复' }).count(), 2, 'parenthesised and bare-quote node labels must be auto-repaired');
 // Mermaid renders long labels as positioned tspans; concatenated text may drop
 // inter-word spaces, so compare whitespace-insensitively.
